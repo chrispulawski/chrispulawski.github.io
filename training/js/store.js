@@ -87,7 +87,7 @@ export class Store {
     try {
       res = await this.fetcher(`${API}/repos/${config.repo}${path}`, {
         method, cache: 'no-store',
-        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${config.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${config.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch { throw new SyncError('Offline. Everything is saved on this device.', 0); }
