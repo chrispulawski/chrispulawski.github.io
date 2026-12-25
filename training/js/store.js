@@ -87,7 +87,7 @@ export class Store {
     try {
       res = await this.fetcher(`${API}/repos/${config.repo}${path}`, {
         method, cache: 'no-store',
-        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${config.token}`, 'X-GitHub-Api-Version': '2022-11-28' },
+        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${config.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch { throw new SyncError('Offline. Everything is saved on this device.', 0); }
@@ -99,7 +99,7 @@ export class Store {
       : res.status === 403 ? 'The key needs "Contents: read and write" permission.'
       : res.status === 404 ? 'Repo not found with this key. Check the name and the key\'s repository access.'
       : `GitHub answered ${res.status}.`;
-    throw new SyncError(text, res.status);
+    throw new SyncError(text, limited ? 429 : res.status);
   }
 
   /** Checks a key before it is stored. Returns the config with its branch. */
@@ -126,7 +126,7 @@ export class Store {
       this.#setStatus('ok');
     } catch (err) {
       if (!(err instanceof SyncError)) console.error(err);
-      this.#setStatus(err.status === 401 || err.status === 404 || err.status === 403 ? 'error' : 'offline', err.message);
+      this.#setStatus(err.status >= 400 && err.status < 500 && err.status !== 429 ? 'error' : 'offline', err.message);
     }
   }
 

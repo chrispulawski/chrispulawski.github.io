@@ -10,6 +10,7 @@ export class FakeGitHub {
     const u = new URL(url), p = u.pathname.replace(`/repos/${this.repo}`, '');
     if (h.authorization !== `Bearer ${this.token}`) return [401, {}];
     if (p === u.pathname) return [404, {}];
+    if (body && !/application\/json/.test(h['content-type'] || '')) return [415, {}];
     await this.hook?.(method, p);
     if (p === '') return [200, { default_branch: 'main', private: true, permissions: { push: true } }];
     if (p.startsWith('/git/trees/')) return [200, { tree: Object.entries(this.files).map(([path, sha]) => ({ path, sha, type: 'blob' })) }];
