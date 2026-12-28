@@ -90,6 +90,25 @@ test('a coach plan wins and its gaps are filled in', () => {
   const c = make(); c.plans['2026-03-02'] = { date: '2026-03-02', session: 'a', coachNote: 'Easy', items: [{ ex: 'bench', load: 16, sets: 2 }, { ex: 'nope' }] };
   const p = E.planFor(c, '2026-03-02'); assert.equal(p.items.length, 1); assert.equal(p.items[0].load, 16); assert.deepEqual(p.items[0].goals, [8, 8]); assert.equal(p.items[0].rest, 60);
 });
+test('dumbbell exercises only share a pair at the same weight', () => {
+  const c = make(); const items = (la, lb, other = 'raise') => [{ ex: 'bench', load: la, pair: 'A' }, { ex: other, load: lb, pair: 'A' }];
+  assert.deepEqual(E.dropMixedPairs(c, items(14, 14)).map((i) => i.pair), ['A', 'A']);
+  assert.deepEqual(E.dropMixedPairs(c, items(14, 4)).map((i) => i.pair), ['', '']);
+  assert.deepEqual(E.dropMixedPairs(c, items(14, 2, 'pull')).map((i) => i.pair), ['A', 'A'], 'a band or bodyweight partner is fine');
+  c.plans['2026-03-02'] = { date: '2026-03-02', session: 'b', items: [{ ex: 'bench', load: 14, pair: 'A' }, { ex: 'raise', load: 4, pair: 'A' }] };
+  assert.ok(E.planFor(c, '2026-03-02').items.every((i) => !i.pair), 'a coach plan follows the same rule');
+});
+test('optional sessions stay out of the schedule, rotation, streak and deload', () => {
+  const c = make(); c.logs = [log('2026-03-02', 'abs', { step: [[0, 12, 2]] }, { type: 'extra' })];
+  assert.equal(E.sessionFor(c, '2026-03-02'), 'a'); assert.equal(E.nextInRotation(c, '2026-03-04'), 'a');
+  assert.equal(E.streakWeeks(c, '2026-03-02'), 0); assert.equal(E.deloadStatus(c, '2026-06-01').active, false);
+  assert.equal(E.buildSession(c, 'abs', '2026-03-04').type, 'extra'); assert.deepEqual(E.validateLog(c.logs[0], c), []);
+});
+test('a pair shares one rest, so it takes less time than straight sets', () => {
+  const c = make(); const it = (ex, pair) => ({ ex, sets: 3, goals: [10, 10, 10], rest: 180, pair });
+  const min = (p) => E.estimateMinutes(c, { type: 'strength', items: [it('bench', p), it('pull', p)] });
+  assert.equal(min('') - min('A'), 9);
+});
 test('validation catches what an AI might get wrong', () => {
   const c = make();
   assert.deepEqual(E.validatePlan({ date: '2026-03-02', session: 'a', items: [{ ex: 'bench', load: 14, sets: 3, reps: [8, 12] }] }, c), []);

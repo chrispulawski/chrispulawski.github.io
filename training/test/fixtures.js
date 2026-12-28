@@ -16,6 +16,7 @@ export const make = () => ({
     sessions: {
       a: { name: 'A', type: 'strength', items: [slot('bench', 3, [8, 12], 2, 'A'), slot('pull', 3, [5, 8], 2, 'A'), slot('squat', 3, [8, 12], 3)] },
       b: { name: 'B', type: 'strength', items: [slot('bench', 3, [8, 12], 2), slot('raise', 3, [12, 20], 1)] },
+      abs: { name: 'Abs', type: 'extra', optional: true, items: [slot('step', 2, [10, 15], 2)] },
       run: { name: 'Run', type: 'cardio', mode: 'run', maxEffort: 8, advanceAfter: 2, ladder: [{ name: 'Walk', minutes: 30 }, { name: 'Run-walk', warm: 5, repeat: 8, work: { label: 'Run', sec: 60 }, ease: { label: 'Walk', sec: 120 }, cool: 5 }] },
     },
   },

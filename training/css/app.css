@@ -31,8 +31,9 @@ button { background: none; border: 0; padding: 0; cursor: pointer; touch-action:
 .type-strength { --field: var(--red); --type: var(--red-t) }
 .type-cardio { --field: var(--blue); --type: var(--blue-t) }
 .type-mobility { --field: var(--green); --type: var(--green-t) }
+.type-extra { --field: var(--rest); --type: var(--ink) }
 .type-rest { --field: var(--rest); --type: var(--ink) }
-.t-strength { --dot: var(--red-t) } .t-cardio { --dot: var(--blue-t) } .t-mobility { --dot: var(--green-t) } .t-rest { --dot: var(--dim) }
+.t-strength { --dot: var(--red-t) } .t-cardio { --dot: var(--blue-t) } .t-mobility { --dot: var(--green-t) } .t-extra { --dot: var(--ink) } .t-rest { --dot: var(--dim) }
 
 /* header field */
 .field { background: var(--field); color: #fff; padding: calc(14px + env(safe-area-inset-top, 0px)) 20px 18px }
@@ -91,6 +92,7 @@ h2 { font-size: 20px; font-weight: 750; line-height: 1.2; margin-bottom: 8px } h
 .scale button { min-height: 46px; border-radius: 10px; background: var(--soft); font-weight: 700; font-variant-numeric: tabular-nums } .scale .on { background: var(--ink) !important; color: var(--bg) }
 .list li, .work > li { border-bottom: 1px solid var(--line); position: relative }
 .paired::after { content: ""; position: absolute; left: -11px; top: 50%; height: 100%; width: 5px; border: 2px solid var(--type); border-right: 0; border-radius: 5px 0 0 5px }
+.work > .open { scroll-margin-top: calc(env(safe-area-inset-top) + 24px) }
 .open.paired::after { top: calc(100% - 22px); height: 58px }
 summary { cursor: pointer; list-style: none } summary::-webkit-details-marker { display: none }
 .list summary { padding: 13px 0; display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; align-items: center }

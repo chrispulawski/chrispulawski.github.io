@@ -75,11 +75,17 @@ export function syncText(s) {
 export const syncView = (s, cls = '') => btn('sync', `<i class="dot ${s.state === 'error' ? 'bad' : s.pending || s.state === 'offline' ? 'wait' : ''}"></i><span data-live="sync">${syncText(s)}</span>`, `sync ${cls}`, 'aria-label="Sync status. Tap to sync now"');
 
 // ---------- today ----------
+/** Optional sessions such as abs. They never replace or tick off the day's workout. */
+const isExtra = (l) => l.type === 'extra';
+function extras(ctx, ui) {
+  const list = Object.entries(ctx.program.sessions).filter(([id, s]) => s.optional && !ctx.logs.some((l) => l.date === ui.date && l.session === id));
+  return list.length ? `<section><h2>Optional extra</h2><p class="dim">Any day you feel like it. Not part of the schedule.</p><div class="row">${list.map(([id, s]) => btn('session', `${esc(s.name)}, about ${E.buildSession(ctx, id, ui.date).minutes} min`, 'soft', `data-id="${esc(id)}"`)).join('')}</div></section>` : '';
+}
 function weekStrip(ctx, ui) {
   const mon = E.weekStart(ui.date);
   return `<div class="week">${btn('shift-week', icon('left'), 'ghost', 'data-n="-7" aria-label="Previous week"')}${E.DAYS.map((d, i) => {
     const date = E.addDays(mon, i);
-    const logs = ctx.logs.filter((l) => l.date === date && E.hasWork(l));
+    const logs = ctx.logs.filter((l) => l.date === date && E.hasWork(l) && !isExtra(l));
     const planned = date >= ui.today && !logs.length ? E.planFor(ctx, date, { today: ui.today }) : null;
     const type = logs[0]?.type || planned?.type || '';
     return btn('date', `<span>${E.DAY_NAMES[d][0]}</span><b>${+date.slice(8)}</b><i class="pip ${logs.length ? 'full' : ''} t-${esc(type)}"></i>`,
@@ -98,21 +104,22 @@ const scale = (act, from, to, value, data = '') => `<div class="scale">${Array.f
 
 function morningCheck(ctx, ui) {
   if (ui.date !== ui.today) return '';
-  const log = ctx.logs.filter((l) => l.status === 'done' && l.type !== 'mobility' && l.date === E.addDays(ui.today, -1) && (l.knee?.nextMorning ?? null) === null).at(-1);
+  const log = ctx.logs.filter((l) => l.status === 'done' && l.type !== 'mobility' && !isExtra(l) && l.date === E.addDays(ui.today, -1) && (l.knee?.nextMorning ?? null) === null).at(-1);
   if (!log) return '';
   return `<section class="ask"><h2>Knees this morning, after ${esc(log.title)}?</h2><p class="dim">0 is nothing, 10 is the worst. This steers how hard the next leg work gets.</p>${scale('morning', 0, 10, null, `data-id="${esc(log.id)}"`)}</section>`;
 }
 
+const backToLog = (logs) => (logs.length ? btn('pick-log', 'Back to logged workout', 'soft', `data-id="${esc((logs.filter((l) => !isExtra(l)).at(-1) || logs.at(-1)).id)}"`) : '');
 export function todayView(ctx, ui, sync) {
   const logs = ctx.logs.filter((l) => l.date === ui.date && l.status !== 'skipped').sort((a, b) => a.id.localeCompare(b.id));
-  const log = logs.find((l) => l.id === ui.logId) || logs.find((l) => l.status === 'in_progress') || logs.at(-1);
+  const log = logs.find((l) => l.id === ui.logId) || logs.find((l) => l.status === 'in_progress') || logs.filter((l) => !isExtra(l)).at(-1) || (ui.date < ui.today ? logs.at(-1) : null);
   if (log && !ui.previewing) return logView(ctx, ui, sync, log, logs);
 
   const past = ui.date < ui.today;
   const plan = ui.session || !past ? E.planFor(ctx, ui.date, { today: ui.today, session: ui.session, tired: ui.feel === 'tired' }) : null;
   if (!plan) {
     const html = header(ctx, ui, sync, { title: past ? 'Nothing logged' : 'Rest day', sub: past ? 'Trained anyway? Add it now.' : 'Recovery is part of the plan.' });
-    return { type: 'rest', html: `${html}<div class="wrap">${morningCheck(ctx, ui)}${btn('choose', past ? 'Log a workout' : 'Train anyway', 'main')}</div>` };
+    return { type: 'rest', html: `${html}<div class="wrap">${morningCheck(ctx, ui)}${btn('choose', past ? 'Log a workout' : 'Train anyway', 'main')}${extras(ctx, ui)}${backToLog(logs)}</div>` };
   }
   const s = ctx.program.sessions[plan.session];
   const sub = `${esc(s?.focus || '')}<br>About ${plan.minutes} min${plan.items?.length ? `, ${plan.items.length} exercises` : ''}`;
@@ -129,7 +136,7 @@ export function todayView(ctx, ui, sync) {
       ${body}</div>
       <aside>${plan.coachNote ? `<section class="coach"><h2>${written ? 'From your coach' : 'Today’s focus'}</h2><p>${esc(plan.coachNote)}</p>${written ? btn('drop-plan', 'Use the automatic plan instead', 'link', `data-date="${ui.date}"`) : ''}</section>` : ''}
       ${insightList(ctx, ui)}
-      <div class="row">${btn('choose', 'Change session', 'soft')}${logs.length ? btn('back-to-log', 'Back to logged workout', 'soft') : ''}</div></aside></div>
+      <div class="row">${btn('choose', 'Change session', 'soft')}${backToLog(logs)}</div>${s?.optional ? '' : extras(ctx, ui)}</aside></div>
     <div class="dock">${btn('start', past ? 'Log this workout' : `Start ${esc(plan.title)}`, 'main')}</div>` };
 }
 
@@ -166,12 +173,12 @@ function logView(ctx, ui, sync, log, logs) {
     : done ? `Done. ${plural(n, 'set')}${log.minutes ? ` in ${esc(log.minutes)} min` : ''}` : `${n} of ${plural(total, 'set')} done`;
   const body = log.type === 'cardio' ? cardioLog(log, ui) : `<ol class="work">${log.entries.map((e, i) => entryView(ctx, ui, log, e, i)).join('')}</ol>
     <div class="row">${btn('add-ex', 'Add exercise', 'soft')}${done || n >= total ? '' : btn('finish', 'Finish early', 'soft', `data-id="${esc(log.id)}"`)}</div>`;
-  const summary = done ? `<section class="coach"><h2>How it went</h2><dl class="facts"><div><dt>Effort</dt><dd>${esc(log.effort ?? '–')}<small>/10</small></dd></div><div><dt>Knees</dt><dd>${esc(log.knee?.during ?? '–')}<small>/10</small></dd></div><div><dt>Next morning</dt><dd>${esc(log.knee?.nextMorning ?? '–')}<small>/10</small></dd></div></dl>${log.notes ? `<p>${esc(log.notes)}</p>` : ''}${btn('finish', 'Edit these', 'link', `data-id="${esc(log.id)}"`)}</section>` : '';
+  const summary = done ? `<section class="coach"><h2>How it went</h2><dl class="facts"><div><dt>Effort</dt><dd>${esc(log.effort ?? '–')}<small>/10</small></dd></div>${isExtra(log) ? '' : `<div><dt>Knees</dt><dd>${esc(log.knee?.during ?? '–')}<small>/10</small></dd></div><div><dt>Next morning</dt><dd>${esc(log.knee?.nextMorning ?? '–')}<small>/10</small></dd></div>`}</dl>${log.notes ? `<p>${esc(log.notes)}</p>` : ''}${btn('finish', 'Edit these', 'link', `data-id="${esc(log.id)}"`)}</section>` : '';
   const tabs = logs.length > 1 ? `<div class="chips">${logs.map((l) => btn('pick-log', esc(l.title), l.id === log.id ? 'on' : '', `data-id="${esc(l.id)}"`)).join('')}</div>` : '';
   return { type: log.type, html: `${header(ctx, ui, sync, { title: log.title, sub, progress: log.type !== 'cardio' && !done ? [n, total] : null, busy: !done })}
     <div class="wrap cols" data-log="${esc(log.id)}"><div>${tabs}${done ? morningCheck(ctx, ui) : ''}${body}</div>
     <aside>${summary}${log.coachNote && !done ? `<section class="coach"><h2>Today’s focus</h2><p>${esc(log.coachNote)}</p></section>` : ''}
-      <div class="row">${btn('choose', 'Add another session', 'soft')}${btn('delete-log', 'Delete workout', 'link danger', `data-id="${esc(log.id)}"`)}</div></aside></div>
+      <div class="row">${btn('choose', 'Add another session', 'soft')}${btn('delete-log', 'Delete workout', 'link danger', `data-id="${esc(log.id)}"`)}</div>${done ? extras(ctx, ui) : ''}</aside></div>
     ${done || (log.type !== 'cardio' && n < total) ? '' : `<div class="dock">${btn('finish', 'Finish workout', 'main', `data-id="${esc(log.id)}"`)}</div>`}` };
 }
 
@@ -191,7 +198,7 @@ function entryView(ctx, ui, log, e, i) {
   return `<li class="open ${paired ? 'paired' : ''}">${head}<div class="body">
     ${t?.why && !simple ? `<p class="why">${CHANGE[t.change] ? `<em class="tag ${esc(t.change)}">${CHANGE[t.change]}</em> ` : ''}${esc(t.why)}</p>` : ''}
     ${t?.last && !simple ? `<p class="dim">${t.last.date ? `Last on ${shortDate(t.last.date)}` : 'Your starting point'}: ${E.isKg(ex) || E.isLevels(ex) ? `${esc(E.loadText(ex, t.last.load))}, ` : ''}${esc(t.last.reps.join('/'))}, ${esc(t.last.rir)} left</p>` : ''}
-    ${partner ? `<p class="dim">Pair: alternate sets with ${esc(exOf(ctx, partner.ex).name.toLowerCase())}.</p>` : ''}
+    ${partner ? `<p class="dim">Pair: one set here, one set of ${esc(exOf(ctx, partner.ex).name.toLowerCase())}, then rest.</p>` : ''}
     <ol class="sets">${e.sets.map((s, j) => (j === cur ? setEditor(ex, s, i, j, simple) : `<li>${btn('edit-set', `<span>${j + 1}</span><b>${setText(ex, s)}</b>${simple ? '' : `<small>${s.done ? `${esc(s.rir)} left` : 'planned'}</small>`}${s.done ? icon('check') : '<i class="ring"></i>'}`, s.done ? 'done' : '', `data-i="${i}" data-j="${j}"`)}</li>`)).join('')}</ol>
     ${e.note || ui.noting === i ? `<label class="lbl" for="note${i}">Note</label><textarea id="note${i}" data-in="note" data-i="${i}" rows="2">${esc(e.note)}</textarea>` : ''}
     <div class="tools">${btn('add-set', 'Add set', '', `data-i="${i}"`)}${e.sets.length > 1 ? btn('cut-set', 'Remove set', '', `data-i="${i}"`) : ''}${btn('swap', 'Swap', '', `data-i="${i}"`)}${e.note || ui.noting === i ? '' : btn('note', 'Note', '', `data-i="${i}"`)}${btn('cut-ex', 'Remove', '', `data-i="${i}"`)}</div>
@@ -225,7 +232,7 @@ function cardioLog(log, ui) {
 export function finishSheet(log, draft) {
   return `<form data-form="finish" data-id="${esc(log.id)}"><h2>Finish ${esc(log.title)}</h2>
     <p class="lbl">How hard was it overall?</p>${scale('fin-effort', 1, 10, draft.effort)}
-    <p class="lbl">Knee discomfort during the session?</p>${scale('fin-knee', 0, 10, draft.knee)}
+    ${isExtra(log) ? '' : `<p class="lbl">Knee discomfort during the session?</p>${scale('fin-knee', 0, 10, draft.knee)}`}
     <label class="lbl" for="fmin">Minutes</label><input id="fmin" name="minutes" inputmode="numeric" value="${esc(draft.minutes ?? '')}">
     <label class="lbl" for="fnote">Notes for you and your coach</label><textarea id="fnote" name="notes" rows="3">${esc(draft.notes ?? '')}</textarea>
     ${draft.left ? `<p class="dim">${plural(draft.left, 'set')} not ticked off. They will not count.</p>` : ''}
@@ -255,17 +262,17 @@ export function calendarView(ctx, ui, sync) {
   const month = ctx.logs.filter((l) => l.date.startsWith(ui.month) && E.hasWork(l));
   const count = (t) => month.filter((l) => l.type === t).length;
   const logs = ctx.logs.filter((l) => l.date === ui.date && E.hasWork(l));
-  const plan = !logs.length && ui.date >= ui.today ? E.planFor(ctx, ui.date, { today: ui.today }) : null;
+  const plan = !logs.some((l) => !isExtra(l)) && ui.date >= ui.today ? E.planFor(ctx, ui.date, { today: ui.today }) : null;
   return `<header class="field"><div class="top"><span>${month.length ? `${count('strength')} strength, ${count('cardio')} endurance, ${count('mobility')} mobility` : 'No workouts this month yet'}</span>${syncView(sync)}</div>
     <div class="monthnav">${btn('month', icon('left'), 'ghost', 'data-n="-1" aria-label="Previous month"')}<h1>${fmtDate(first, { month: 'long', year: 'numeric' })}</h1>${btn('month', icon('right'), 'ghost', 'data-n="1" aria-label="Next month"')}</div></header>
     <div class="wrap cols cal"><div><div class="grid" role="grid"><div class="dow">${E.DAYS.map((d) => `<span>${E.DAY_NAMES[d].slice(0, 2)}</span>`).join('')}</div>${cells.map((d) => {
       const l = ctx.logs.filter((x) => x.date === d && E.hasWork(x));
-      const p = !l.length && d >= ui.today && d <= E.addDays(ui.today, 28) ? E.planFor(ctx, d, { today: ui.today }) : null;
+      const p = !l.some((x) => !isExtra(x)) && d >= ui.today && d <= E.addDays(ui.today, 28) ? E.planFor(ctx, d, { today: ui.today }) : null;
       return btn('cal-date', `<b>${+d.slice(8)}</b>${l.map((x) => `<i class="t-${esc(x.type)} full"></i>`).join('')}${p ? `<i class="t-${esc(p.type)}"></i>` : ''}`,
         `${d.slice(0, 7) === ui.month ? '' : 'out'} ${d === ui.date ? 'on' : ''} ${d === ui.today ? 'now' : ''}`, `data-date="${d}" aria-label="${fmtDate(d)}${l.length ? `, ${esc(l.map((x) => x.title).join(', '))} done` : p ? `, ${esc(p.title)} planned` : ''}"`);
     }).join('')}</div>
     <p class="key"><span><i class="t-strength full"></i>Strength</span><span><i class="t-cardio full"></i>Endurance</span><span><i class="t-mobility full"></i>Mobility</span><span><i class="t-strength"></i>Planned</span></p></div>
-    <section class="day"><h2>${fmtDate(ui.date)}</h2>${logs.map((l) => dayLog(ctx, l)).join('') || (plan ? `<p>${esc(plan.title)} is planned, about ${plan.minutes} min.</p>` : '<p class="dim">Nothing logged.</p>')}
+    <section class="day"><h2>${fmtDate(ui.date)}</h2>${logs.map((l) => dayLog(ctx, l)).join('') || (plan ? '' : '<p class="dim">Nothing logged.</p>')}${plan ? `<p>${esc(plan.title)} is planned, about ${plan.minutes} min.</p>` : ''}
     <div class="row">${btn('go-date', logs.length ? 'Open and edit' : ui.date < ui.today ? 'Log a workout' : 'Open the plan', 'soft', `data-date="${ui.date}"`)}</div></section></div>`;
 }
 function dayLog(ctx, l) {
@@ -349,7 +356,7 @@ export function hoverChart(el, clientX) {
 // ---------- plan & settings ----------
 export function planView(ctx, ui, sync, config) {
   const types = { strength: 'Strength', rest: 'Rest' };
-  for (const [id, s] of Object.entries(ctx.program.sessions)) if (!ctx.program.rotation.includes(id)) types[id] = s.name;
+  for (const [id, s] of Object.entries(ctx.program.sessions)) if (!ctx.program.rotation.includes(id) && !s.optional) types[id] = s.name;
   const pr = ctx.profile.nutrition;
   return `<header class="field"><div class="top"><span>${esc(ctx.program.goal || '')}</span>${syncView(sync)}</div><h1>${esc(ctx.program.name)}</h1></header>
   <div class="wrap duo"><section><h2>Your week</h2><div class="sched">${E.DAYS.map((d) => { const v = ctx.program.schedule[d]; const t = v === 'strength' ? 'strength' : ctx.program.sessions[v]?.type || 'rest'; return `<label><i class="pip full t-${esc(t)}"></i><span>${E.DAY_NAMES[d]}</span><select id="day-${d}" data-in="day" data-day="${d}">${Object.entries(types).map(([id, n]) => `<option value="${esc(id)}" ${id === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`; }).join('')}</div>
@@ -371,10 +378,10 @@ export function briefing(ctx, today) {
   const logs = E.pastLogs(ctx).slice(-9).map((l) => ({ date: l.date, title: l.title, effort: l.effort, knee: l.knee, notes: l.notes || undefined, cardio: l.cardio && { ...l.cardio, step: l.cardio.step?.name }, sets: (l.entries || []).map((e) => `${e.ex}: ${e.sets.filter((s) => s.done).map((s) => `${s.load}x${s.reps}@${s.rir}`).join(', ')}${e.note ? ` (${e.note})` : ''}`).filter((t) => !t.endsWith(': ')) }));
   return `You are my strength coach. Today is ${today}. Review my recent training, comment briefly on form and progress, then write my next session.
 
-Rules: leave 1-3 reps in reserve, change one thing at a time, respect the knee scores (0-2 fine, 3-4 hold, 5+ regress), 60 minutes at most. Sets are written load x reps @ reps in reserve. For exercises with levels the load is the level index, starting at 0.
+Rules: follow the limits and preferences in PROFILE. Never pair exercises that need two different dumbbell weights. Leave 1-3 reps in reserve, change one thing at a time, respect the knee scores (0-2 fine, 3-4 hold, 5+ regress), 60 minutes at most. Sets are written load x reps @ reps in reserve. For exercises with levels the load is the level index, starting at 0.
 
 End with ONE json code block in exactly this shape, using only exercise ids from the list:
-{"date":"${today}","session":"strength-a","coachNote":"one or two sentences","items":[{"ex":"db-bench","sets":3,"reps":[8,12],"load":14,"rir":2,"rest":75,"pair":"A","why":"short reason"}]}
+{"date":"${today}","session":"strength-a","coachNote":"one or two sentences","items":[{"ex":"db-bench","sets":3,"reps":[8,12],"load":14,"rir":2,"rest":180,"why":"short reason"}]}
 
 PROFILE ${JSON.stringify(ctx.profile)}
 SESSIONS ${JSON.stringify(Object.fromEntries(Object.entries(ctx.program.sessions).map(([id, s]) => [id, s.items?.map((i) => `${i.ex} ${i.sets}x${i.reps.join('-')}`) || s.ladder?.map((l) => l.name)])))}

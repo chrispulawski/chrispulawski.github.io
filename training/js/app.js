@@ -82,7 +82,7 @@ function openSheet(html) {
 }
 const closeSheet = () => { if (sheet.open) sheet.close(); };
 
-// ---------- timers, sound, screen ----------
+// ---------- timers (timed holds and cardio only), sound, screen ----------
 let audio;
 function wakeAudio() { try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume(); } catch { /* no sound */ } }
 function beep(times = 2) {
@@ -113,7 +113,7 @@ function tick() {
     else {
       if (left <= 0 && !t.rang) { t.rang = true; local.set('timer', t); if (left > -2) beep(); }
       bar.hidden = false;
-      $('b', bar).textContent = left > 0 ? V.fmtClock(Math.ceil(left)) : 'Go';
+      $('b', bar).textContent = left > 0 ? V.fmtClock(Math.ceil(left)) : 'Done';
       $('span', bar).textContent = t.label;
       $('i', bar).style.transform = `scaleX(${Math.max(0, Math.min(1, left / t.total))})`;
     }
@@ -162,7 +162,7 @@ function startWorkout() {
   let n = 2; const base = log.id;
   while (store.get(`logs/${log.id}.json`)) log.id = `${base}-${n++}`;
   if (ui.date !== ui.today) log.startedAt = null;
-  wakeAudio(); keepAwake(ui.date === ui.today);
+  keepAwake(ui.date === ui.today);
   Object.assign(ui, { logId: log.id, entry: log.entries.length ? 0 : null, set: null, session: null, previewing: false });
   saveLog(log);
   go({});
@@ -196,10 +196,9 @@ const acts = {
   feel: (d) => { ui.feel = d.v; render(); },
   choose: () => openSheet(V.chooseSheet(ctx(), ui)),
   session: (d) => { closeSheet(); go({ session: d.id, previewing: true, logId: null }); },
-  'back-to-log': () => go({ previewing: false, session: null }),
   'drop-plan': (d) => { store.remove(`plans/${d.date}.json`); saveSoon(1000); render(); },
   start: startWorkout,
-  'pick-log': (d) => go({ logId: d.id, entry: null, set: null }),
+  'pick-log': (d) => go({ logId: d.id, entry: null, set: null, previewing: false, session: null }),
   morning: (d) => { const log = logById(d.id); log.knee = { ...log.knee, nextMorning: +d.v }; saveLog(log, 500); say('Saved. The next leg work adjusts to that.'); render(); },
 
   open: (d) => { ui.entry = ui.entry === +d.i ? null : +d.i; ui.set = null; render(); },
@@ -215,18 +214,16 @@ const acts = {
     const log = currentLog(), e = log.entries[d.i], s = e.sets[d.j], again = s.done;
     s.done = true;
     if (!again) e.sets.forEach((x) => { if (!x.done) x.load = s.load; });
-    ui.set = null;
+    ui.set = null; setTimer(null);
     if (!again && log.status !== 'done') {
       const next = nextUp(log, +d.i);
-      if (next === null) { ui.entry = null; setTimer(null); say('That was the last set. Finish when ready.'); }
-      else {
-        const ne = log.entries[next], ex = ctx().exercises[ne.ex], ns = ne.sets.find((x) => !x.done);
-        ui.entry = next;
-        if (log.date === ui.today) startTimer(e.target?.rest || 60, `Next: ${ex?.name || ne.ex}, ${ns.reps} ${ex?.unit === 'sec' ? 's' : 'reps'}`);
-      }
+      if (next === null) { ui.entry = null; say('That was the last set. Finish when ready.'); }
+      else ui.entry = next;
     }
     saveLog(log); render();
-    if (!again) $('li.open')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+    // The name of the next exercise must be on screen.
+    const li = $('li.open'), top = li?.getBoundingClientRect().top;
+    if (!again && li && (top < 20 || top > innerHeight * 0.4)) li.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   },
   'undo-set': (d) => { const log = currentLog(); log.entries[d.i].sets[d.j].done = false; saveLog(log); render(); },
   'add-set': (d) => { const log = currentLog(), e = log.entries[d.i]; e.sets.push({ ...e.sets.at(-1), done: false }); ui.set = null; saveLog(log); render(); },
@@ -239,6 +236,7 @@ const acts = {
     pickExercise({ title: `Swap ${ctx().exercises[e.ex]?.name || e.ex}`, swaps: ctx().exercises[e.ex]?.swaps }, (id) => {
       const l = logById(log.id), old = l.entries[d.i], neu = freshEntry(id, old.pair, old.target?.rest);
       if (old.sets.some((s) => s.done)) { old.sets = old.sets.filter((s) => s.done); l.entries.splice(+d.i + 1, 0, neu); ui.entry = +d.i + 1; } else l.entries[d.i] = neu;
+      E.dropMixedPairs(ctx(), l.entries, (x) => x.target?.load);
       ui.set = null; saveLog(l); render();
     });
   },
@@ -280,7 +278,6 @@ const acts = {
     if (!store.pending() && !confirm('Disconnect this device? Your data stays in the repo.')) return;
     await store.disconnect(); config = null; cache = null; local.set('config', null); local.set('timer', null); ui.timer = null; render();
   },
-  'timer-add': (d) => { if (!ui.timer) return; const end = Math.max(ui.timer.end, Date.now()) + +d.n * 1000; setTimer({ ...ui.timer, end, rang: false, total: Math.max(ui.timer.total, (end - Date.now()) / 1000) }); },
   'timer-off': () => setTimer(null),
 };
 const mark = (d, act) => sheet.querySelectorAll(`[data-act=${act}]`).forEach((b) => { b.classList.toggle('on', b.dataset.v === d.v); b.setAttribute('aria-pressed', b.dataset.v === d.v); });

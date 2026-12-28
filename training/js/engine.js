@@ -407,6 +407,16 @@ export function cardioSegments(step) {
 }
 export const cardioMinutes = (step) => Math.round(cardioSegments(step).reduce((s, x) => s + x.sec, 0) / 60);
 
+// ---------- pairs ----------
+/** Two dumbbell exercises may only share a pair at the same weight. Nobody re-plates between every set. */
+export function dropMixedPairs(ctx, items, loadOf = (it) => it.load) {
+  for (const key of new Set(items.map((i) => i.pair).filter(Boolean))) {
+    const group = items.filter((i) => i.pair === key);
+    if (new Set(group.filter((i) => isKg(ctx.exercises[i.ex])).map(loadOf)).size > 1) for (const i of group) i.pair = '';
+  }
+  return items;
+}
+
 // ---------- which session, and the full plan for it ----------
 export function nextInRotation(ctx, date) {
   const rot = ctx.program.rotation;
@@ -442,6 +452,7 @@ export function buildSession(ctx, sessionId, date, opts = {}) {
   plan.items = (s.items || [])
     .map((slot) => nextTarget(ctx, slot, date, { deload, tired: opts.tired, noExtraSet: opts.tired || s.type !== 'strength' }))
     .filter(Boolean);
+  dropMixedPairs(ctx, plan.items);
   plan.minutes = estimateMinutes(ctx, plan);
   plan.coachNote = deload ? `Deload week. ${deloadStatus(ctx, date).reason} Leave feeling fresh.`.replace('  ', ' ') : sessionNote(ctx, plan, s);
   return plan;
@@ -454,7 +465,9 @@ function sessionNote(ctx, plan, s) {
 }
 
 export function estimateMinutes(ctx, plan) {
-  let sec = plan.type === 'strength' ? 360 : 0;
+  // Rest comes after every set, or after both sets of a pair. The last one does not count.
+  const strength = plan.type === 'strength', setup = plan.type === 'mobility' ? 8 : 15;
+  let sec = strength ? 300 : 0;
   const groups = new Map();
   plan.items.forEach((it, i) => {
     const k = it.pair || `#${i}`;
@@ -464,12 +477,11 @@ export function estimateMinutes(ctx, plan) {
     for (const it of items) {
       const ex = ctx.exercises[it.ex];
       const one = ex.unit === 'sec' ? mean(it.goals) : mean(it.goals) * 3.5;
-      sec += it.sets * (one * (ex.perSide ? 2 : 1) + 8);
-      sec += it.sets * it.rest;
+      sec += it.sets * (one * (ex.perSide ? 2 : 1) + setup);
     }
-    sec += plan.type === 'strength' ? 60 : 10;
+    sec += Math.max(...items.map((it) => it.sets)) * Math.max(...items.map((it) => it.rest));
   }
-  return Math.round(sec / 60);
+  return Math.max(1, Math.round((sec - (plan.items.at(-1)?.rest || 0)) / 60));
 }
 
 /** The plan for a date: one written by a coach wins, otherwise computed fresh. */
@@ -500,6 +512,7 @@ export function completePlan(ctx, plan, date) {
     const goals = i.goals || (i.load !== undefined && num(i.load) !== auto.load ? Array(auto.sets).fill(reps[0]) : auto.goals);
     return { ...auto, change: i.change || 'coach', why: i.why || auto.why, load: i.load ?? auto.load, goals: Array.from({ length: auto.sets }, (_, n) => goals[n] ?? goals[goals.length - 1]) };
   });
+  dropMixedPairs(ctx, p.items);
   p.minutes ??= estimateMinutes(ctx, p);
   return p;
 }
@@ -552,7 +565,7 @@ export function insights(ctx, date) {
       const topped = !isKg(ex) && last.sets.every((s) => s.reps >= (ex.reps?.[1] ?? 99) - 1);
       add('info', topped && ctx.exercises[ex.harder] ? `${ex.name}: you own it. Swap to ${ctx.exercises[ex.harder].name.toLowerCase()} when ready.` : `${ex.name}: flat for ${t.count} sessions.`);
     }
-    if (t.state === 'down') add('warn', `${ex.name}: slipping. Check sleep, food and rest times.`);
+    if (t.state === 'down') add('warn', `${ex.name}: slipping. Check sleep and food.`);
   }
 
   const first = logs[0].date;
@@ -580,7 +593,7 @@ const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !Number.isNaN(toUtc
 export function validateLog(log, ctx, path) {
   const e = [];
   if (!isDate(log.date)) e.push('date must be YYYY-MM-DD');
-  if (!['strength', 'cardio', 'mobility'].includes(log.type)) e.push(`unknown type "${log.type}"`);
+  if (!['strength', 'cardio', 'mobility', 'extra'].includes(log.type)) e.push(`unknown type "${log.type}"`);
   if (!['in_progress', 'done', 'skipped'].includes(log.status)) e.push(`unknown status "${log.status}"`);
   if (path && path !== `logs/${log.id}.json`) e.push(`file name must match id "${log.id}"`);
   if (log.id && log.date && !String(log.id).startsWith(log.date)) e.push('id must start with the date');
